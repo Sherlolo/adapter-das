@@ -491,13 +491,13 @@ def install():
 
     original_device_sm = _common.get_device_sm
 
-    def _hcu_get_device_sm():
+    def _hcu_get_device_sm(device_id=None):
         if torch.version.hip and not torch.cuda.is_initialized():
             from hcu_adapter.infra.hip_metadata import compute_capability
 
-            major, minor = compute_capability()
+            major, minor = compute_capability(device_id)
             return major * 10 + minor
-        return original_device_sm()
+        return original_device_sm() if device_id is None else original_device_sm(device_id)
 
     _common.get_device_sm = _hcu_get_device_sm
     original_capability = _common.get_device_capability

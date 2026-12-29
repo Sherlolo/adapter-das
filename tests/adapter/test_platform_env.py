@@ -112,7 +112,7 @@ def test_gfx_guard_precedes_runner_utils_import():
     original_current_device = Mock(return_value=7)
     original_current_device._hcu_current_device = False
     common.get_nvgpu_memory_capacity = lambda: 0
-    common.get_device_sm = lambda: 0
+    common.get_device_sm = lambda device_id=None: 0 if device_id is None else 80 + device_id
     common.get_device_core_count = lambda: 0
     common.get_device_capability = lambda device_id=0: torch.cuda.get_device_capability(device_id)
     package.get_device_capability = common.get_device_capability
@@ -155,6 +155,10 @@ def test_gfx_guard_precedes_runner_utils_import():
         assert package.get_device_capability is common.get_device_capability
         assert common.get_device_capability(3) == (9, 3)
         capability.assert_called_once_with(3)
+        assert common.get_device_sm() == 93
+        capability.assert_called_with(None)
+        assert common.get_device_sm(6) == 93
+        capability.assert_called_with(6)
         original_capability.assert_not_called()
         assert torch.cuda.get_device_capability("cuda:2") == (9, 3)
         capability.assert_called_with(2)
@@ -163,6 +167,8 @@ def test_gfx_guard_precedes_runner_utils_import():
         assert torch.cuda.get_device_capability(SimpleNamespace(type="cuda", index=5)) == (9, 3)
         capability.assert_called_with(5)
         torch.cuda.is_initialized.return_value = True
+        assert common.get_device_sm() == 0
+        assert common.get_device_sm(device_id=2) == 82
         assert torch.cuda.current_device() == 7
         original_current_device.assert_called_once()
         assert common.get_device_capability(4) == (7, 5)
