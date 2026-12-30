@@ -142,7 +142,9 @@ def test_gfx_guard_precedes_runner_utils_import():
         float8_e4m3fn=object(), finfo=lambda _: SimpleNamespace(max=448),
         device=parse_device,
     )
-    with patch.dict(sys.modules, {**modules, "torch": torch}), patch.object(
+    with patch.object(sys, "meta_path", sys.meta_path.copy()), patch.dict(
+        sys.modules, {**modules, "torch": torch}
+    ), patch.object(
         hcu_env, "resolve", return_value=("cuda", "default")
     ), patch.object(registry, "register"), patch("hcu_adapter.infra.lightop_metadata.install"), patch.object(
         builtins, "FP8_E4M3_MAX", None, create=True
