@@ -215,6 +215,7 @@
   "tests/vendor/test_flash_attn.py"
  ],
  "gpu": {
+  "tests/adapter/test_mha_e5m2_cache.py": "requires Triton on GPU for E5M2 conversion and indexed K/V reads",
   "tests/adapter/test_tokenizer_alias_bridge.py": "requires pinned Transformers/tokenizers absent from the minimal CPU suite; executed without GPUs in the dedicated adapter-cpu tokenizer-aliases job",
   "tests/adapter/test_vllm_tokenizer_alias_bridge.py": "requires the real vLLM tokenizer registry and matching Transformers; executed by the vLLM host lane",
   "tests/adapter/test_deepseek_v4_dp_indexer.py": "requires vllm host and torch FP8; run in vllm host contract lane",
