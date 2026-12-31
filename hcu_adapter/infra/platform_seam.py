@@ -49,6 +49,58 @@ _TARGETS = (
 )
 
 
+def _guard_kimi_image_method(owner, name):
+    from functools import wraps
+    from types import FunctionType
+
+    import torch
+
+    from hcu_adapter.infra import registry
+
+    original = getattr(owner, name, None)
+    if not isinstance(original, FunctionType) or getattr(original, "_hcu_kimi_image", False):
+        return
+
+    @wraps(original)
+    def guarded(*args, **kwargs):
+        if torch.version.hip is None:
+            return original(*args, **kwargs)
+        # Only the image resampler needs physical device identity. In
+        # particular, leave the processor's transport/defer decision intact.
+        namespace = dict(original.__globals__, is_cuda=lambda: False, is_hip=lambda: True)
+        adapted = FunctionType(
+            original.__code__, namespace, original.__name__,
+            original.__defaults__, original.__closure__,
+        )
+        adapted.__kwdefaults__ = original.__kwdefaults__
+        return adapted(*args, **kwargs)
+
+    guarded._hcu_kimi_image = True
+    registry.register(
+        "platform_detect", guarded,
+        target=f"{owner.__module__}:{owner.__name__}.{name}",
+        mechanism=registry.MECH_REBIND,
+        detail="Kimi image preprocessing and cache identity use physical HIP",
+    )
+    setattr(owner, name, guarded)
+
+
+def _install_kimi_image_guards():
+    from hcu_adapter.infra.post_import import on_module_loaded
+
+    def processor(module):
+        wrapper = getattr(module, "KimiK3GPUProcessorWrapper", None)
+        _guard_kimi_image_method(wrapper, "_gpu_preprocess")
+        _guard_kimi_image_method(wrapper, "preprocess_fingerprint_payload")
+
+    def model(module):
+        owner = getattr(module, "KimiK3ForConditionalGeneration", None)
+        _guard_kimi_image_method(owner, "get_image_feature")
+
+    on_module_loaded("sglang.srt.multimodal.processors.kimi_k3", processor)
+    on_module_loaded("sglang.srt.models.kimi_k3", model)
+
+
 def _install_moe_hardware_guard(module):
     import sys
     from functools import wraps
@@ -645,6 +697,7 @@ def install():
     _rebind_stale_is_cuda(_hcu_is_cuda, registry)
     if torch.version.hip:
         _install_ar_hw_truth(registry)
+        _install_kimi_image_guards()
     LOG.info(
         "HCU adapter: platform semantics seam installed "
         "(sglang answers CUDA; hw layers stay HIP-truthful)"

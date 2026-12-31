@@ -223,6 +223,55 @@ def test_moe_sbo_guard_uses_physical_hip_identity_and_updates_aliases():
             module.initialize_moe_config()
 
 
+def test_kimi_image_guards_preserve_transport_and_hardware_identity():
+    from types import ModuleType, SimpleNamespace
+    from unittest.mock import patch
+
+    from hcu_adapter.infra import platform_seam, registry
+
+    processor = ModuleType("sglang.srt.multimodal.processors.kimi_k3")
+    model = ModuleType("sglang.srt.models.kimi_k3")
+    torch = SimpleNamespace(version=SimpleNamespace(hip="6.4"))
+    for module in (processor, model):
+        module.is_cuda = lambda: True
+        module.is_hip = lambda: False
+
+    exec("""
+class KimiK3GPUProcessorWrapper:
+    def _gpu_preprocess(self, images, resize_configs):
+        return "cuda" if is_cuda() else (images, resize_configs)
+
+    def preprocess_fingerprint_payload(self):
+        return "float" if is_hip() else "exact"
+
+    def should_defer(self):
+        return is_cuda()
+""", processor.__dict__)
+    exec("""
+class KimiK3ForConditionalGeneration:
+    def get_image_feature(self, items, *, backend="gpu"):
+        def materialize():
+            return "cuda" if is_cuda() else (items, backend, device)
+        return materialize()
+""", model.__dict__)
+    wrapper = processor.KimiK3GPUProcessorWrapper()
+    vision = model.KimiK3ForConditionalGeneration()
+    assert wrapper._gpu_preprocess(1, 2) == vision.get_image_feature(1) == "cuda"
+    with patch.dict(sys.modules, {"torch": torch, processor.__name__: processor,
+                                  model.__name__: model}), patch.object(registry, "register") as register:
+        platform_seam._install_kimi_image_guards()
+        platform_seam._install_kimi_image_guards()
+        assert register.call_count == 3
+        assert wrapper._gpu_preprocess(1, 2) == (1, 2)
+        assert wrapper.preprocess_fingerprint_payload() == "float"
+        assert wrapper.should_defer() and processor.is_cuda() and model.is_cuda()
+        model.device = "hcu"
+        assert vision.get_image_feature(3) == (3, "gpu", "hcu")
+        torch.version.hip = None
+        assert wrapper._gpu_preprocess(1, 2) == vision.get_image_feature(1) == "cuda"
+        assert wrapper.preprocess_fingerprint_payload() == "exact"
+
+
 if __name__ == "__main__":
     try:
         test_platform_env_defaults()
