@@ -330,10 +330,10 @@ def fused_sigmoid_gating_delta_rule_update(
     stride_k = k.stride()[1]
     stride_v = v.stride()[1]
     stride_b = b.stride()[-2]
-    # Both paths (KDA/GDN) advance p_a once per token, so use the token-axis stride.
-    # For 2D a ([T, ...]) this is stride(0); for 3D a ([B, T, ...]) this is stride(1).
-    # Using stride()[-2] covers GDN [T, HV] and KDA layouts ([T, HV*K] / [B, T, HV*K]).
-    stride_a = a.stride()[-2]
+    # Both paths (KDA/GDN) advance p_a once per token, so use the token-axis stride:
+    # stride(0) for 2D [T, C], stride(1) for 3D [B, T, C] or 4D [B, T, H, K].
+    # (a.stride()[-2] returned K instead of H*K for 4D gates, corrupting verify.)
+    stride_a = a.stride(0) if a.dim() == 2 else a.stride(1)
     HV = v.shape[2]
     N = B if cu_seqlens is None else len(cu_seqlens) - 1
     BK, BV = triton.next_power_of_2(K), min(triton.next_power_of_2(V), 32)
